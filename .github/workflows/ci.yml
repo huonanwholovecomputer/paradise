@@ -6,6 +6,17 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      # `flutter build apk --split-per-abi` folds the ABI into the version
+      # code (5*1000+2 for arm64-v8a), so the universal release of 1.0.4+5
+      # installs as code 5002 and a plain `--debug` build of the same pubspec
+      # (code 5) is refused as a downgrade. Raising the build number is the
+      # only way to side-load a debug build over an installed release without
+      # wiping the app's data.
+      build_number:
+        description: versionCode to stamp on the debug APK (default 1000000)
+        required: false
+        default: '1000000'
 
 # A new push to the same branch cancels the run in flight. The Android job is
 # slow and the result it produces is superseded by the newer commit anyway.
@@ -118,7 +129,15 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
 
       - name: Build
-        run: flutter build apk --debug
+        run: |
+          # a dispatch can ask for a version code high enough to install over
+          # a release built from the same pubspec; pushes keep the plain build
+          ARGS=""
+          if [ -n "${{ github.event.inputs.build_number }}" ]; then
+            ARGS="--build-number=${{ github.event.inputs.build_number }}"
+          fi
+          echo "flutter build apk --debug $ARGS"
+          flutter build apk --debug $ARGS
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
